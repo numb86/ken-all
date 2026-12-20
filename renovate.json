@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigestsToSemver"],
   "minimumReleaseAge": "7 days",
   "ignorePaths": ["**/node_modules/**"],
   "packageRules": [
