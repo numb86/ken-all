@@ -1,0 +1,68 @@
+name: Build output diff
+
+# PR のタイトルが編集されたときに再実行されるよう edited を含めている
+on:
+  pull_request:
+    branches:
+      - master
+    types: [opened, synchronize, reopened, edited]
+
+concurrency:
+  group: build-diff-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-diff:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout PR
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: head
+
+      - name: Checkout base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: '**/package-lock.json'
+
+      - name: Build base
+        working-directory: base
+        run: npm run build
+
+      - name: Build PR
+        working-directory: head
+        run: npm run build
+
+      - name: Check PR title against build output
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if diff -r base/esm head/esm; then
+            echo "✅ esm/ に差分はありません"
+            exit 0
+          fi
+
+          # リリース対象の接頭辞は release-please の設定から取得する
+          types=$(jq -r '.packages["."]["changelog-sections"] | map(.type) | join("|")' head/release-please-config.json)
+          if printf '%s\n' "$PR_TITLE" | grep -Eq "^(($types)(\([^)]*\))?!?|[a-z]+(\([^)]*\))?!):"; then
+            echo "✅ esm/ に差分があり、PR タイトルはリリース対象の接頭辞です"
+            exit 0
+          fi
+
+          echo "❌ esm/ に差分がありますが、PR タイトルの接頭辞がリリース対象ではありません"
+          echo "   PR タイトル: $PR_TITLE"
+          echo "   リリース対象の接頭辞: $types"
+          echo "   依存パッケージの更新であれば build(deps): に変更してください"
+          exit 1
